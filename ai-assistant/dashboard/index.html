@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Self-Healing Incident Assistant</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #7d8590;
+      --critical: #ff4444;
+      --high: #f97316;
+      --medium: #eab308;
+      --low: #22c55e;
+      --blue: #58a6ff;
+      --purple: #bc8cff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 1.6; }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header h1 { font-size: 18px; font-weight: 600; }
+    header h1 span { color: var(--blue); }
+    .badge { background: #1f6feb33; color: var(--blue); border: 1px solid #1f6feb66; border-radius: 20px; padding: 2px 10px; font-size: 12px; }
+    #status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--low); display: inline-block; margin-right: 6px; }
+
+    .layout { display: flex; min-height: calc(100vh - 57px); }
+
+    aside {
+      width: 220px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+    }
+    aside h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); letter-spacing: 0.8px; margin-bottom: 12px; }
+    .filter-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 6px;
+      border: none;
+      background: none;
+      color: var(--text);
+      cursor: pointer;
+      margin-bottom: 4px;
+      font-size: 13px;
+      text-align: left;
+    }
+    .filter-btn:hover, .filter-btn.active { background: #ffffff10; }
+    .count-badge { background: var(--border); border-radius: 10px; padding: 1px 7px; font-size: 11px; color: var(--muted); }
+
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+    .stat-card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; }
+    .stat-card .num { font-size: 22px; font-weight: 700; }
+    .stat-card .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+
+    main { flex: 1; padding: 20px; overflow-y: auto; }
+
+    .toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .toolbar h2 { font-size: 16px; font-weight: 600; }
+    #refresh-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 14px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    #refresh-btn:hover { background: var(--border); }
+
+    .incident-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 16px;
+      overflow: hidden;
+      transition: border-color 0.2s;
+    }
+    .incident-card:hover { border-color: var(--blue); }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .sev-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .sev-Critical { background: var(--critical); }
+    .sev-High     { background: var(--high); }
+    .sev-Medium   { background: var(--medium); }
+    .sev-Low      { background: var(--low); }
+
+    .card-header .inc-id { font-weight: 700; font-size: 14px; color: var(--blue); min-width: 110px; }
+    .card-header .sev-label { font-size: 12px; font-weight: 600; border-radius: 4px; padding: 2px 8px; }
+    .sev-label-Critical { background: #ff444422; color: var(--critical); }
+    .sev-label-High     { background: #f9731622; color: var(--high); }
+    .sev-label-Medium   { background: #eab30822; color: var(--medium); }
+    .sev-label-Low      { background: #22c55e22; color: var(--low); }
+
+    .card-header .service { color: var(--muted); font-size: 13px; }
+    .card-header .error-type { font-family: monospace; font-size: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 7px; }
+    .card-header .ts { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .chevron { color: var(--muted); font-size: 12px; margin-left: 8px; }
+
+    .card-body { border-top: 1px solid var(--border); padding: 18px; display: none; }
+    .card-body.open { display: block; }
+
+    .section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.8px; margin: 18px 0 8px; }
+    .section-title:first-child { margin-top: 0; }
+
+    .log-snippet { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-all; color: #a5d6ff; }
+
+    .rca-body { background: var(--bg); border-left: 3px solid var(--blue); padding: 12px 14px; border-radius: 0 6px 6px 0; font-size: 13px; white-space: pre-wrap; line-height: 1.7; }
+
+    .actions-list { list-style: none; }
+    .actions-list li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .actions-list li:last-child { border-bottom: none; }
+    .action-num { background: var(--blue); color: #000; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; margin-top: 2px; }
+    .action-type { font-weight: 600; font-size: 13px; }
+    .action-detail { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+    .conf-bar-wrap { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+    .conf-label { width: 130px; font-size: 12px; color: var(--muted); }
+    .conf-bar { flex: 1; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+    .conf-fill { height: 100%; background: var(--blue); border-radius: 3px; }
+    .conf-pct { width: 36px; text-align: right; font-size: 12px; font-weight: 600; }
+
+    .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+    .empty .icon { font-size: 40px; margin-bottom: 12px; }
+
+    #last-updated { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1><span>AI</span> Self-Healing Incident Assistant</h1>
+  <div style="display:flex;align-items:center;gap:12px">
+    <span id="status-dot"></span>
+    <span id="last-updated">—</span>
+    <span class="badge">Wissen Hackathon 2026</span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside>
+    <h3>Filter by Severity</h3>
+    <button class="filter-btn active" data-sev="all" onclick="setFilter('all',this)">
+      All Incidents <span class="count-badge" id="cnt-all">0</span>
+    </button>
+    <button class="filter-btn" data-sev="Critical" onclick="setFilter('Critical',this)" style="color:var(--critical)">
+      Critical <span class="count-badge" id="cnt-Critical">0</span>
+    </button>
+    <button class="filter-btn" data-sev="High" onclick="setFilter('High',this)" style="color:var(--high)">
+      High <span class="count-badge" id="cnt-High">0</span>
+    </button>
+    <button class="filter-btn" data-sev="Medium" onclick="setFilter('Medium',this)" style="color:var(--medium)">
+      Medium <span class="count-badge" id="cnt-Medium">0</span>
+    </button>
+    <button class="filter-btn" data-sev="Low" onclick="setFilter('Low',this)" style="color:var(--low)">
+      Low <span class="count-badge" id="cnt-Low">0</span>
+    </button>
+
+    <div class="stat-grid" id="stat-grid">
+      <div class="stat-card"><div class="num" id="s-total">0</div><div class="lbl">Total</div></div>
+      <div class="stat-card"><div class="num" id="s-open" style="color:var(--critical)">0</div><div class="lbl">Open</div></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <h2>Incident Timeline</h2>
+      <button id="refresh-btn" onclick="loadIncidents()">⟳ Refresh</button>
+    </div>
+    <div id="incident-list"></div>
+  </main>
+</div>
+
+<script>
+let currentFilter = 'all';
+let allIncidents = [];
+
+function setFilter(sev, btn) {
+  currentFilter = sev;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderIncidents();
+}
+
+function fmtTimestamp(iso) {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
+  } catch { return iso; }
+}
+
+function logSnippet(logs) {
+  if (!logs || !logs.length) return 'No logs captured.';
+  return logs.slice(0, 4).map(l => {
+    const err = l.error_type ? `[${l.error_type}] ` : '';
+    return `${l.level || 'INFO'}: ${err}${l.message || ''}`;
+  }).join('\n');
+}
+
+function renderIncidents() {
+  const list = document.getElementById('incident-list');
+  const filtered = currentFilter === 'all' ? allIncidents : allIncidents.filter(i => i.severity === currentFilter);
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty"><div class="icon">🔍</div><p>No ${currentFilter === 'all' ? '' : currentFilter + ' '}incidents detected yet.<br>The assistant is polling logs every 30s.</p></div>`;
+    return;
+  }
+  list.innerHTML = filtered.map(inc => renderCard(inc)).join('');
+}
+
+function renderCard(inc) {
+  const actions = inc.actions || [];
+  const actionsHtml = actions.length ? `<ul class="actions-list">${actions.map((a,i) => `
+    <li>
+      <div class="action-num">${i+1}</div>
+      <div>
+        <div class="action-type">${a.type}</div>
+        <div class="action-detail">${a.detail}${a.url ? ` — <a href="${a.url}" target="_blank" style="color:var(--blue)">${a.url}</a>` : ''}</div>
+      </div>
+    </li>`).join('')}</ul>` : '<p style="color:var(--muted);font-size:13px">No actions executed.</p>';
+
+  const rcaConf = inc.rca_confidence || 0;
+  const detConf = inc.detection_confidence || 0;
+
+  return `
+<div class="incident-card" id="card-${inc.incident_id}">
+  <div class="card-header" onclick="toggleCard('${inc.incident_id}')">
+    <div class="sev-dot sev-${inc.severity}"></div>
+    <div class="inc-id">${inc.incident_id}</div>
+    <div class="sev-label sev-label-${inc.severity}">${inc.severity}</div>
+    <div class="service">${inc.service}</div>
+    <div class="error-type">${inc.primary_error}</div>
+    <div class="ts">${fmtTimestamp(inc.timestamp)}</div>
+    <div class="chevron" id="chev-${inc.incident_id}">▼</div>
+  </div>
+  <div class="card-body" id="body-${inc.incident_id}">
+    <div class="section-title">Log Snippet</div>
+    <div class="log-snippet">${logSnippet(inc.logs)}</div>
+
+    <div class="section-title">Root Cause Analysis (RCA)</div>
+    <div class="rca-body">${(inc.rca_text || 'RCA not available.').replace(/</g,'&lt;')}</div>
+
+    <div class="section-title">Automated Actions Triggered</div>
+    ${actionsHtml}
+
+    <div class="section-title">Confidence Score</div>
+    <div class="conf-bar-wrap">
+      <div class="conf-label">RCA Confidence</div>
+      <div class="conf-bar"><div class="conf-fill" style="width:${rcaConf}%"></div></div>
+      <div class="conf-pct">${rcaConf}%</div>
+    </div>
+    <div class="conf-bar-wrap">
+      <div class="conf-label">Detection Confidence</div>
+      <div class="conf-bar"><div class="conf-fill" style="width:${detConf}%"></div></div>
+      <div class="conf-pct">${detConf}%</div>
+    </div>
+
+    <div class="section-title">Trace ID</div>
+    <div style="font-family:monospace;font-size:12px;color:var(--muted)">${inc.trace_id}</div>
+  </div>
+</div>`;
+}
+
+function toggleCard(id) {
+  const body = document.getElementById(`body-${id}`);
+  const chev = document.getElementById(`chev-${id}`);
+  body.classList.toggle('open');
+  chev.textContent = body.classList.contains('open') ? '▲' : '▼';
+}
+
+async function loadStats() {
+  try {
+    const r = await fetch('/api/stats');
+    const s = await r.json();
+    document.getElementById('s-total').textContent = s.total_incidents;
+    document.getElementById('s-open').textContent = s.total_incidents;
+    const sevs = s.by_severity || {};
+    ['Critical','High','Medium','Low'].forEach(sv => {
+      const el = document.getElementById(`cnt-${sv}`);
+      if (el) el.textContent = sevs[sv] || 0;
+    });
+    document.getElementById('cnt-all').textContent = s.total_incidents;
+  } catch {}
+}
+
+async function loadIncidents() {
+  try {
+    const r = await fetch('/api/incidents?limit=100');
+    allIncidents = await r.json();
+    renderIncidents();
+    await loadStats();
+    document.getElementById('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    document.getElementById('status-dot').style.background = 'var(--low)';
+  } catch (e) {
+    document.getElementById('status-dot').style.background = 'var(--critical)';
+    document.getElementById('last-updated').textContent = 'API unreachable';
+  }
+}
+
+// Initial load + auto-refresh every 30s
+loadIncidents();
+setInterval(loadIncidents, 30000);
+</script>
+</body>
+</html>
